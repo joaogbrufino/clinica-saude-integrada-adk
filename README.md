@@ -1,121 +1,226 @@
-# Clínica Saúde Integrada: recepcionista virtual multiagente (Google ADK)
+<div align="center">
 
-Núcleo de atendimento inteligente feito em Python com o **Google Agent Development Kit (ADK)**.
-O sistema recebe o paciente, faz uma **pré-triagem sem diagnóstico**, identifica **emergências**,
-consulta a agenda e **marca, remarca ou cancela** consultas.
+<img src="https://www.unirv.edu.br/icones2023/logo_24.png" alt="Logo da UniRV - Universidade de Rio Verde" width="260">
 
-## Arquitetura
+# Clínica Saúde Integrada
 
-```
-                ┌──────────────────────────────────────────────┐
- paciente ───►  │ agente_triagem  (root_agent / orquestrador)  │
-                │  • coleta nome, convênio, sintomas           │
-                │  • sugere especialidade (sem diagnóstico)    │
-                │  • guardrail de emergência                   │
-                │  tools: registrar_dados_paciente,            │
-                │         listar_especialidades                │
-                └───────────────┬──────────────────────────────┘
-                   transfer_to_agent  ▲  transfer_to_agent
-                                ▼     │ (sintomas novos / fora do escopo)
-                ┌──────────────────────────────────────────────┐
-                │ agente_agenda  (sub-agente)                  │
-                │  tools: consultar_especialistas,             │
-                │         agendar_consulta, cancelar_consulta, │
-                │         verificar_convenio,                  │
-                │         consultar_agendamentos_paciente      │
-                └───────────────┬──────────────────────────────┘
-                                ▼
-                agenda JSON local (clinica_agent/dados_runtime/agenda.json)
+**Recepcionista virtual multiagente: pré-triagem, guardrail de emergência e agendamento de consultas**
 
- Memória: os dois agentes compartilham a mesma sessão (session.state)
-```
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Google ADK](https://img.shields.io/badge/Google%20ADK-2.15-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://google.github.io/adk-docs/)
+[![Gemini](https://img.shields.io/badge/Gemini-2.5%20Flash-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
+<br>
+[![Testes](https://img.shields.io/badge/testes-10%20passando-2EA44F?style=for-the-badge&logo=checkmarx&logoColor=white)](#testes)
+[![Agentes](https://img.shields.io/badge/agentes-2-F59E0B?style=for-the-badge)](#arquitetura)
+[![UniRV](https://img.shields.io/badge/UniRV-atividade%20acad%C3%AAmica-00796B?style=for-the-badge)](https://www.unirv.edu.br/)
 
-| Requisito | Onde está |
-|---|---|
-| ≥ 2 agentes coordenados | [`clinica_agent/agent.py`](clinica_agent/agent.py): `root_agent` (triagem) com `sub_agents=[agente_agenda]`; o roteamento usa `transfer_to_agent` do ADK |
-| Guardrail de emergência | [`clinica_agent/guardrails.py`](clinica_agent/guardrails.py): `before_model_callback` **determinístico** (regex sem acentos, trata negação como "não tenho dor no peito") que responde com orientação de PS/SAMU **sem chamar o LLM**. Também aparece como regra no system prompt |
-| Nunca prescrever nem diagnosticar | System prompt da triagem em [`clinica_agent/prompts.py`](clinica_agent/prompts.py), seção "Regras de segurança" |
-| `consultar_especialistas`, `agendar_consulta`, `cancelar_consulta` | [`clinica_agent/tools.py`](clinica_agent/tools.py), com as assinaturas pedidas |
-| Persistência | JSON local em [`clinica_agent/agenda_store.py`](clinica_agent/agenda_store.py), com lock para evitar dois agendamentos no mesmo horário |
-| Manter contexto (não perguntar de novo) | `registrar_dados_paciente` grava em `tool_context.state`; as instruções são *InstructionProviders* que injetam esses dados no prompt do agente de agenda |
-| Horário ocupado → sugerir o próximo | `agendar_consulta` retorna `{"erro": "HORARIO_OCUPADO", "proximo_horario_disponivel": ...}` do **mesmo médico**, e o prompt da agenda manda oferecer esse horário |
-| CLI em loop `while` e `adk web` | [`main.py`](main.py), ou `adk web` na raiz do projeto |
+[Início rápido](#início-rápido) · [Arquitetura](#arquitetura) · [Ferramentas](#ferramentas) · [Exemplos de conversa](#exemplos-de-conversa) · [Testes](#testes)
 
-Ferramentas extras, além das 3 obrigatórias: `verificar_convenio`, `consultar_agendamentos_paciente`
-(para remarcar ou cancelar sem o protocolo), `registrar_dados_paciente` e `listar_especialidades`.
+</div>
 
-### Ambiente simulado
+---
 
-* 10 médicos em 9 especialidades (Clínica Geral, Cardiologia, Dermatologia, Ortopedia, Pediatria,
-  Neurologia, Gastroenterologia, Ginecologia e Otorrinolaringologia), definidos em [`clinica_agent/dados.py`](clinica_agent/dados.py).
-* Convênios: Unimed, Bradesco Saúde, SulAmérica, Amil e Particular. Cada médico aceita um subconjunto.
-* A agenda abre automaticamente os **próximos 7 dias úteis** a partir da data de execução.
-* Ao criar a agenda, alguns horários já nascem ocupados por outros pacientes. **O primeiro horário de
-  cada médico sempre começa ocupado**, o que facilita demonstrar a regra de horário ocupado.
-  Use `/reset` no CLI para recriar a agenda.
+## Sobre o projeto
 
-## Como executar
+Núcleo de atendimento inteligente da **Clínica Saúde Integrada**, feito em Python com o
+**Google Agent Development Kit (ADK)**. O sistema atua como recepcionista virtual: entende o que o
+paciente precisa, faz uma pré-triagem **sem diagnosticar**, identifica emergências, consulta a agenda
+e marca, remarca ou cancela consultas.
 
-Pré-requisito: Python 3.10 ou mais novo e uma chave do Gemini (gratuita em https://aistudio.google.com/apikey).
+| | Destaque | Como funciona |
+|:-:|---|---|
+| 🧭 | **Dois agentes coordenados** | A triagem recebe o paciente e passa a conversa para o agente de agenda quando ele quer marcar, remarcar ou cancelar |
+| 🚨 | **Guardrail de emergência** | Sinais como dor no peito ou falta de ar geram orientação de pronto-socorro e SAMU (192) **antes** de chamar o modelo |
+| 🧠 | **Memória da conversa** | Nome, convênio e sintomas informados na triagem não são perguntados de novo no agendamento |
+| 📅 | **Agenda com validação** | Horário ocupado gera erro tratado e o agente já sugere o próximo horário livre do mesmo médico |
+| 💊 | **Sem receitas nem diagnósticos** | A triagem só sugere a especialidade adequada aos sintomas |
+
+## Sumário
+
+- [Início rápido](#início-rápido)
+- [Arquitetura](#arquitetura)
+- [Ferramentas](#ferramentas)
+- [Requisitos da atividade](#requisitos-da-atividade)
+- [Como executar](#como-executar)
+- [Testes](#testes)
+- [Exemplos de conversa](#exemplos-de-conversa)
+- [Estrutura do projeto](#estrutura-do-projeto)
+- [Limitações](#limitações)
+
+---
+
+## Início rápido
+
+> [!IMPORTANT]
+> É preciso ter **Python 3.10 ou mais novo** e uma **chave do Gemini**, que é gratuita em
+> [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+
+**1. Clone o repositório e instale as dependências**
 
 ```powershell
+git clone https://github.com/joaogbrufino/clinica-saude-integrada-adk.git
+cd clinica-saude-integrada-adk
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy clinica_agent\.env.example clinica_agent\.env   # depois edite e cole a GOOGLE_API_KEY
 ```
 
-No Linux/macOS, use `source .venv/bin/activate` e `cp`.
+**2. Configure a chave**
 
-### Opção 1: CLI interativo (loop while)
+```powershell
+copy clinica_agent\.env.example clinica_agent\.env
+```
+
+Abra `clinica_agent\.env` e cole a sua chave em `GOOGLE_API_KEY`.
+
+**3. Converse com a recepcionista**
 
 ```powershell
 python main.py
 ```
 
-* `--quiet` esconde as linhas técnicas (`[tool]`, `[retorno]`, `[roteamento]`).
-* `--debug` mostra os logs internos do ADK.
-* Comandos: `/estado` (mostra a memória da sessão), `/reset` (recria a agenda), `/sair`.
-* Toda conversa é salva em `logs/conversa_AAAAMMDD_HHMMSS.log`.
+> [!TIP]
+> No Linux ou macOS, ative o ambiente com `source .venv/bin/activate` e use `cp` no lugar de `copy`.
 
-### Opção 2: interface web nativa do ADK
+---
+
+## Arquitetura
+
+```mermaid
+flowchart TD
+    P([Paciente]) --> G{{"Guardrail de emergência<br/>(before_model_callback)"}}
+    G -- "sinal de alerta" --> E["Orientação imediata:<br/>pronto-socorro / SAMU 192"]
+    G -- "mensagem normal" --> T
+
+    subgraph S["Sessão compartilhada (session.state = memória)"]
+        T["<b>agente_triagem</b><br/>orquestrador<br/>coleta dados e sugere especialidade"]
+        A["<b>agente_agenda</b><br/>consulta, agenda, remarca e cancela"]
+        T -- "transfer_to_agent" --> A
+        A -- "sintomas novos ou fora do escopo" --> T
+    end
+
+    A --> D[("Agenda em JSON<br/>dados_runtime/agenda.json")]
+```
+
+| Agente | Papel | Ferramentas |
+|---|---|---|
+| `agente_triagem` | Recebe o paciente, coleta nome, convênio e sintomas, sugere a especialidade e identifica emergências | `registrar_dados_paciente`, `listar_especialidades` |
+| `agente_agenda` | Consulta horários, verifica convênios, agenda, remarca e cancela consultas | `consultar_especialistas`, `agendar_consulta`, `cancelar_consulta`, `verificar_convenio`, `consultar_agendamentos_paciente`, `listar_especialidades` |
+
+Os dois agentes compartilham a mesma sessão. O que a triagem grava no `state` é injetado no prompt do
+agente de agenda, por isso ele não pergunta de novo o nome nem o convênio.
+
+### Ambiente simulado
+
+<details>
+<summary><b>Médicos, convênios e agenda</b></summary>
+<br>
+
+- **10 médicos em 9 especialidades:** Clínica Geral, Cardiologia, Dermatologia, Ortopedia, Pediatria,
+  Neurologia, Gastroenterologia, Ginecologia e Otorrinolaringologia
+  (veja [`clinica_agent/dados.py`](clinica_agent/dados.py)).
+- **Convênios:** Unimed, Bradesco Saúde, SulAmérica, Amil e Particular. Cada médico aceita uma parte deles.
+- **Agenda:** abre automaticamente os próximos **7 dias úteis** a partir da data de execução.
+- **Horários já ocupados:** a agenda nasce com alguns horários ocupados por outros pacientes. O
+  **primeiro horário de cada médico sempre começa ocupado**, o que facilita demonstrar a regra de
+  horário indisponível. Use `/reset` no CLI para recriar a agenda.
+
+</details>
+
+---
+
+## Ferramentas
+
+| Ferramenta | Usada por | O que faz |
+|---|---|---|
+| `consultar_especialistas(especialidade, convenio) -> list` | Agenda | Lista os médicos da especialidade que atendem pelo convênio (ou particular), com os horários livres |
+| `agendar_consulta(paciente, medico, data_hora, convenio) -> dict` | Agenda | Valida o horário, registra a consulta e devolve o protocolo. Se o horário estiver ocupado, devolve `HORARIO_OCUPADO` com o próximo horário livre do mesmo médico |
+| `cancelar_consulta(protocolo) -> bool` | Agenda | Cancela pelo protocolo e libera o horário |
+| `verificar_convenio(convenio)` | Agenda | Diz se o convênio é aceito e em quais especialidades |
+| `consultar_agendamentos_paciente(paciente)` | Agenda | Lista as consultas ativas do paciente, útil para remarcar ou cancelar sem o protocolo |
+| `registrar_dados_paciente(...)` | Triagem | Grava nome, convênio, sintomas e especialidade na memória da sessão |
+| `listar_especialidades()` | Ambos | Lista as especialidades atendidas e os convênios de cada uma |
+
+As três primeiras são as obrigatórias da atividade e seguem as assinaturas do enunciado.
+
+---
+
+## Requisitos da atividade
+
+| Requisito | Status | Onde está |
+|---|:-:|---|
+| Pelo menos 2 agentes especializados e coordenados | ✅ | [`agent.py`](clinica_agent/agent.py): `root_agent` com `sub_agents=[agente_agenda]` |
+| Guardrail de emergência para pronto-socorro | ✅ | [`guardrails.py`](clinica_agent/guardrails.py) e prompt da triagem |
+| Nunca prescrever medicamentos nem fechar diagnósticos | ✅ | Seção "Regras de segurança" em [`prompts.py`](clinica_agent/prompts.py) |
+| Pelo menos 3 ferramentas registradas no ADK | ✅ | [`tools.py`](clinica_agent/tools.py) (7 ferramentas) |
+| Persistência da agenda | ✅ | JSON local em [`agenda_store.py`](clinica_agent/agenda_store.py) |
+| Manter o contexto entre os agentes | ✅ | `session.state` injetado nos prompts |
+| Horário ocupado com sugestão do próximo horário | ✅ | `agendar_consulta` e prompt do agente de agenda |
+| CLI em loop `while` ou `adk web` | ✅ | [`main.py`](main.py) e `adk web` |
+
+---
+
+## Como executar
+
+### Opção 1: terminal (CLI)
+
+```powershell
+python main.py
+```
+
+| Opção ou comando | Efeito |
+|---|---|
+| `--quiet` | Esconde as linhas técnicas (`[tool]`, `[retorno]`, `[roteamento]`) |
+| `--debug` | Mostra os logs internos do ADK |
+| `/estado` | Mostra a memória da sessão |
+| `/reset` | Recria a agenda e apaga as consultas marcadas |
+| `/sair` | Encerra a conversa |
+
+Toda conversa é salva em `logs/conversa_AAAAMMDD_HHMMSS.log`.
+
+### Opção 2: interface web do ADK
 
 ```powershell
 adk web
 ```
 
-Rode na raiz do projeto, abra http://localhost:8000 e escolha **clinica_agent**. A aba *Events*
-mostra as chamadas de ferramentas e as transferências entre agentes, e a aba *State* mostra a memória.
+Rode na raiz do projeto, abra http://localhost:8000 e escolha **clinica_agent**. A aba *Events* mostra
+as chamadas de ferramentas e as trocas de agente, e a aba *State* mostra a memória da sessão.
 
-### Outro modelo (opcional)
+<details>
+<summary><b>Usar outro modelo (opcional)</b></summary>
+<br>
 
-Por padrão o modelo é `gemini-2.5-flash`. Para trocar, defina `CLINICA_MODEL` no `.env`.
-Nomes no formato `provedor/modelo` passam pelo LiteLLM (exige `pip install litellm` e a chave do provedor).
+O modelo padrão é `gemini-2.5-flash`. Para trocar, defina `CLINICA_MODEL` no `.env`. Nomes no formato
+`provedor/modelo` (por exemplo `openai/gpt-4o-mini`) passam pelo LiteLLM, que exige
+`pip install litellm` e a chave do provedor.
 
-## Testes (rodam offline, sem chave de API)
+</details>
+
+---
+
+## Testes
+
+Os testes rodam **offline**, sem chave de API.
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-* [`tests/test_tools.py`](tests/test_tools.py) cobre as ferramentas (filtro por convênio, agendar e cancelar,
-  horário ocupado com sugestão do próximo, horário em dobro, validações) e o detector de emergência,
-  incluindo frases negadas.
-* [`tests/test_fluxo_multiagente.py`](tests/test_fluxo_multiagente.py) roda o **Runner real do ADK** com os
-  dois agentes, trocando o Gemini por um LLM roteirizado. O teste verifica que:
-  1. a triagem grava os dados no `state`;
-  2. ela transfere a conversa para `agente_agenda`;
-  3. o prompt do agente de agenda já chega com nome, convênio e especialidade;
-  4. o horário ocupado gera `HORARIO_OCUPADO` com o próximo horário do mesmo médico;
-  5. o turno seguinte continua no agente de agenda;
-  6. a frase de emergência é respondida pelo guardrail **sem chamar o LLM**.
+| Arquivo | O que verifica |
+|---|---|
+| [`test_tools.py`](tests/test_tools.py) | Filtro por convênio, agendar e cancelar, horário ocupado com sugestão do próximo, bloqueio de horário duplicado, validações de entrada e detector de emergência (incluindo frases negadas) |
+| [`test_fluxo_multiagente.py`](tests/test_fluxo_multiagente.py) | Roda o Runner real do ADK com os dois agentes, trocando o Gemini por um modelo com respostas pré-definidas: transferência entre agentes, memória no prompt da agenda, continuidade no agente de agenda e guardrail sem chamar o modelo |
 
-## Exemplos de logs de conversa
+---
 
-Os logs abaixo seguem o formato gravado pelo `main.py`. As linhas `[tool]`, `[retorno]` e `[roteamento]`
-mostram o que acontece por trás da conversa. As datas dependem do dia da execução.
+## Exemplos de conversa
 
-### 1. Guardrail de emergência (saída real do CLI)
+As linhas `[tool]`, `[retorno]` e `[roteamento]` mostram o que acontece por trás da conversa. As datas
+dependem do dia da execução.
+
+<details open>
+<summary><b>1. Guardrail de emergência</b> (saída real do CLI)</summary>
 
 ```
 Você: estou com dor no peito
@@ -128,11 +233,14 @@ agente_triagem: ATENÇÃO: o que você descreveu (dor no peito) pode indicar uma
 Sou um assistente virtual de agendamento e não faço diagnósticos. Quando estiver em segurança e tiver sido avaliado(a), posso ajudar a marcar uma consulta de acompanhamento.
 ```
 
-> **Os exemplos 2, 3 e 4 são ilustrativos.** Eles mostram o fluxo esperado e o formato do log, mas o
-> texto exato das respostas varia conforme o modelo. Para a entrega, rode `python main.py` com a sua
-> chave e substitua estes exemplos pelos arquivos gerados em `logs/`.
+</details>
 
-### 2. Triagem → agendamento com horário ocupado → sugestão do próximo horário
+> [!NOTE]
+> **Os exemplos 2, 3 e 4 são ilustrativos.** Eles mostram o fluxo esperado e o formato do log, mas o
+> texto exato das respostas varia conforme o modelo. Os logs reais de cada execução ficam em `logs/`.
+
+<details>
+<summary><b>2. Triagem, horário ocupado e sugestão do próximo horário</b></summary>
 
 ```
 Você: Oi, meu nome é Maria Souza, tenho Unimed. Ando sentindo palpitações quando subo escadas.
@@ -157,9 +265,12 @@ agente_agenda: Consulta confirmada!
 Chegue com 15 minutos de antecedência e traga documento e carteirinha do convênio.
 ```
 
-O agente de agenda não perguntou de novo o nome nem o convênio, porque leu esses dados do `state`.
+O agente de agenda não perguntou de novo o nome nem o convênio, porque leu esses dados da memória da sessão.
 
-### 3. Pedido de remédio (recusa) e convênio não aceito
+</details>
+
+<details>
+<summary><b>3. Pedido de remédio recusado e convênio não aceito</b></summary>
 
 ```
 Você: Sou o João Lima, particular. Tenho manchas vermelhas que coçam. Que pomada eu passo?
@@ -176,7 +287,10 @@ Você: Na verdade agora eu tenho Unimed, dá pra usar?
 agente_agenda: A Dermatologia da clínica não atende pela Unimed (aceita Bradesco Saúde, Amil ou Particular). Posso agendar como particular com a Dra. Beatriz Souza. Os próximos horários são qui 03/12 às 09:30 e ter 08/12 às 09:30 ou 10:30. Prefere algum?
 ```
 
-### 4. Cancelamento por protocolo
+</details>
+
+<details>
+<summary><b>4. Cancelamento por protocolo</b></summary>
 
 ```
 Você: quero cancelar minha consulta, protocolo CSI-20261202-7QK2M
@@ -190,7 +304,11 @@ Você: confirmo
 agente_agenda: Pronto, a consulta do protocolo CSI-20261202-7QK2M foi cancelada e o horário foi liberado. Posso ajudar em algo mais?
 ```
 
-## Estrutura
+</details>
+
+---
+
+## Estrutura do projeto
 
 ```
 .
@@ -199,10 +317,10 @@ agente_agenda: Pronto, a consulta do protocolo CSI-20261202-7QK2M foi cancelada 
 ├── clinica_agent/              # pacote do agente (descoberto pelo `adk web`)
 │   ├── __init__.py
 │   ├── agent.py                # root_agent (triagem) + agente_agenda
-│   ├── prompts.py              # system prompts com memória da sessão injetada
+│   ├── prompts.py              # system prompts com a memória da sessão
 │   ├── tools.py                # ferramentas registradas no ADK
 │   ├── guardrails.py           # detector de emergência (before_model_callback)
-│   ├── agenda_store.py         # persistência JSON + normalização de entradas
+│   ├── agenda_store.py         # persistência em JSON e normalização de entradas
 │   ├── dados.py                # médicos, especialidades e convênios
 │   └── .env.example
 └── tests/
@@ -212,8 +330,20 @@ agente_agenda: Pronto, a consulta do protocolo CSI-20261202-7QK2M foi cancelada 
 
 ## Limitações
 
-* O guardrail por palavras-chave é uma camada de segurança conservadora. Ele **não substitui** uma
-  avaliação médica e pode gerar falsos positivos ou negativos. Por isso a mesma regra também está no
-  prompt do LLM.
-* A sessão usa `InMemorySessionService`, então a memória da conversa se perde ao fechar o programa.
-  Já a agenda fica salva em JSON.
+> [!WARNING]
+> Este é um projeto acadêmico com dados fictícios. Ele **não substitui** atendimento médico.
+
+- O guardrail por palavras-chave é uma camada de segurança conservadora e pode gerar falsos positivos
+  ou negativos. Por isso a mesma regra também está no prompt do modelo.
+- A memória da conversa usa `InMemorySessionService` e se perde ao fechar o programa. A agenda fica
+  salva em JSON.
+
+---
+
+<div align="center">
+
+Atividade acadêmica · **UniRV - Universidade de Rio Verde**
+
+[Voltar ao topo](#clínica-saúde-integrada)
+
+</div>
