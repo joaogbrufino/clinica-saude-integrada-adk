@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+clinica_agent/dados_runtime/
+logs/
+*.tmp
