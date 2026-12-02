@@ -35,7 +35,7 @@ MODELO = os.getenv("CLINICA_MODEL", "gemini-2.5-flash")
 
 def _modelo():
     """Gemini por padrão. Nomes no formato 'provedor/modelo' usam LiteLLM
-    (ex.: 'anthropic/claude-sonnet-4-5', 'openai/gpt-4o'); requer `pip install litellm`."""
+    (ex.: 'openai/gpt-4o-mini', 'ollama/llama3.1'); requer `pip install litellm`."""
     if "/" in MODELO:
         from google.adk.models.lite_llm import LiteLlm
         return LiteLlm(model=MODELO)

@@ -1,4 +1,4 @@
 google-adk>=2.15.1
 python-dotenv>=1.0.0
-# Opcional, apenas para usar modelos não-Gemini (ex.: CLINICA_MODEL=anthropic/claude-sonnet-4-5):
+# Opcional, apenas para usar modelos não-Gemini (ex.: CLINICA_MODEL=openai/gpt-4o-mini):
 # litellm
