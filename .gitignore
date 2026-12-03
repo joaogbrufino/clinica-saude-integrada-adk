@@ -5,3 +5,9 @@ __pycache__/
 clinica_agent/dados_runtime/
 logs/
 *.tmp
+
+# Sessões gravadas pelo adk web (podem conter dados de conversas)
+.adk/
+
+# Configuração local de preview do app Claude
+.claude/launch.json
