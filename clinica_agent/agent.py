@@ -30,7 +30,7 @@ from .tools import (
     verificar_convenio,
 )
 
-MODELO = os.getenv("CLINICA_MODEL", "gemini-2.5-flash")
+MODELO = os.getenv("CLINICA_MODEL", "gemini-3.5-flash-lite")
 
 
 def _modelo():

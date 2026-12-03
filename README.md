@@ -8,7 +8,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Google ADK](https://img.shields.io/badge/Google%20ADK-2.15-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://google.github.io/adk-docs/)
-[![Gemini](https://img.shields.io/badge/Gemini-2.5%20Flash-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
+[![Gemini](https://img.shields.io/badge/Gemini-3.5%20Flash%20Lite-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
 <br>
 [![Testes](https://img.shields.io/badge/testes-10%20passando-2EA44F?style=for-the-badge&logo=checkmarx&logoColor=white)](#testes)
 [![Agentes](https://img.shields.io/badge/agentes-2-F59E0B?style=for-the-badge)](#arquitetura)
@@ -191,7 +191,7 @@ as chamadas de ferramentas e as trocas de agente, e a aba *State* mostra a memó
 <summary><b>Usar outro modelo (opcional)</b></summary>
 <br>
 
-O modelo padrão é `gemini-2.5-flash`. Para trocar, defina `CLINICA_MODEL` no `.env`. Nomes no formato
+O modelo padrão é `gemini-3.5-flash-lite`. Para trocar, defina `CLINICA_MODEL` no `.env`. Nomes no formato
 `provedor/modelo` (por exemplo `openai/gpt-4o-mini`) passam pelo LiteLLM, que exige
 `pip install litellm` e a chave do provedor.
 
