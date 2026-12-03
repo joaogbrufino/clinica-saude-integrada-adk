@@ -14,7 +14,13 @@
 [![Agentes](https://img.shields.io/badge/agentes-2-F59E0B?style=for-the-badge)](#arquitetura)
 [![UniRV](https://img.shields.io/badge/UniRV-atividade%20acad%C3%AAmica-00796B?style=for-the-badge)](https://www.unirv.edu.br/)
 
-[Início rápido](#início-rápido) · [Arquitetura](#arquitetura) · [Ferramentas](#ferramentas) · [Exemplos de conversa](#exemplos-de-conversa) · [Testes](#testes)
+[Início rápido](#início-rápido) · [Tour pela interface](#tour-pela-interface) · [Arquitetura](#arquitetura) · [Ferramentas](#ferramentas) · [Exemplos de conversa](#exemplos-de-conversa) · [Testes](#testes)
+
+<br>
+
+<img src="docs/images/04-confirmacao.png" alt="Interface web do ADK mostrando o agente de agenda confirmando uma consulta de Ortopedia com protocolo, depois de recusar um horário ocupado" width="900">
+
+<sub>Consulta confirmada pela interface web do ADK (<code>adk web</code>). Veja a jornada completa no <a href="#tour-pela-interface">tour pela interface</a>.</sub>
 
 </div>
 
@@ -38,6 +44,7 @@ e marca, remarca ou cancela consultas.
 ## Sumário
 
 - [Início rápido](#início-rápido)
+- [Tour pela interface](#tour-pela-interface)
 - [Arquitetura](#arquitetura)
 - [Ferramentas](#ferramentas)
 - [Requisitos da atividade](#requisitos-da-atividade)
@@ -84,6 +91,57 @@ python main.py
 
 ---
 
+## Tour pela interface
+
+Prefere ver antes de rodar? Esta é a jornada de um paciente fictício na interface web do ADK
+(`adk web`), do primeiro contato até a consulta confirmada. Cada tela traz o que observar.
+
+> [!TIP]
+> Na interface, cada linha numerada (`#1`, `#2`...) é um evento. Os chips com ⚡ são chamadas de
+> ferramenta, os com ✓ são as respostas delas, e a cor do ícone indica o agente: **roxo** é a triagem
+> e **verde** é a agenda.
+
+### 1. Triagem: o paciente descreve o que sente
+
+<img src="docs/images/01-triagem.png" alt="Agente de triagem registra nome, convênio e sintomas de dor no joelho e sugere Ortopedia" width="100%">
+
+**O que observar:** a triagem chama `registrar_dados_paciente` e responde com a especialidade
+sugerida (**Ortopedia**), sem dar diagnóstico.
+
+### 2. Memória: os dados ficam na sessão
+
+<img src="docs/images/02-memoria-sessao.png" alt="Aba State do ADK mostrando nome, convênio, sintomas e especialidade sugerida gravados na sessão" width="100%">
+
+**O que observar:** a aba **State** mostra `paciente_nome`, `paciente_convenio`, `paciente_sintomas` e
+`especialidade_sugerida`. É essa memória que evita perguntar tudo de novo no agendamento.
+
+### 3. Agendamento: horário ocupado com alternativa
+
+<img src="docs/images/03-horario-ocupado.png" alt="Triagem transfere para o agente de agenda, que lista horários e, ao receber um horário ocupado, sugere o próximo livre" width="100%">
+
+**O que observar:**
+- o evento `agente_triagem → agente_agenda` marca a troca de agente;
+- a agenda já sabe o nome e o convênio, porque leu esses dados da memória da sessão;
+- o paciente pede um horário ocupado, `agendar_consulta` devolve o erro tratado e o agente já oferece
+  o próximo horário livre do mesmo médico.
+
+### 4. Confirmação com protocolo
+
+<img src="docs/images/04-confirmacao.png" alt="Agente de agenda confirma a consulta e mostra protocolo, paciente, médico, data, hora e convênio" width="100%">
+
+**O que observar:** a resposta final reúne protocolo, médico, data e convênio, e o protocolo vai para
+o `state` (`ultimo_protocolo`) para facilitar um cancelamento depois.
+
+### E se for uma emergência?
+
+<img src="docs/images/05-emergencia.png" alt="Guardrail responde a dor no peito e falta de ar com orientação de pronto-socorro e SAMU 192" width="100%">
+
+**O que observar:** não há nenhuma chamada de ferramenta nem do modelo entre a mensagem e a resposta.
+O guardrail detecta os sinais de alerta e orienta procurar o pronto-socorro ou ligar para o SAMU (192)
+na hora, registrando `alerta_emergencia` no `state`.
+
+---
+
 ## Arquitetura
 
 ```mermaid
@@ -109,6 +167,16 @@ flowchart TD
 
 Os dois agentes compartilham a mesma sessão. O que a triagem grava no `state` é injetado no prompt do
 agente de agenda, por isso ele não pergunta de novo o nome nem o convênio.
+
+<details>
+<summary><b>Como o ADK desenha essa estrutura</b> (grafo da interface web)</summary>
+<br>
+
+<img src="docs/images/06-grafo-agentes.png" alt="Grafo do ADK: agente_triagem ligado ao agente_agenda e às suas ferramentas, e agente_agenda ligado a seis ferramentas" width="100%">
+
+Na `adk web`, o grafo fica na aba **Info**. O botão de tela cheia amplia a visualização.
+
+</details>
 
 ### Ambiente simulado
 
@@ -184,8 +252,9 @@ Toda conversa é salva em `logs/conversa_AAAAMMDD_HHMMSS.log`.
 adk web
 ```
 
-Rode na raiz do projeto, abra http://localhost:8000 e escolha **clinica_agent**. A aba *Events* mostra
-as chamadas de ferramentas e as trocas de agente, e a aba *State* mostra a memória da sessão.
+Rode na raiz do projeto, com o ambiente virtual ativado. Depois abra http://localhost:8000 e escolha
+**clinica_agent**. A aba *Events* mostra as chamadas de ferramentas e as trocas de agente, e a aba
+*State* mostra a memória da sessão. O [tour pela interface](#tour-pela-interface) mostra cada tela.
 
 <details>
 <summary><b>Usar outro modelo (opcional)</b></summary>
@@ -323,6 +392,7 @@ agente_agenda: Pronto, a consulta do protocolo CSI-20261202-7QK2M foi cancelada 
 │   ├── agenda_store.py         # persistência em JSON e normalização de entradas
 │   ├── dados.py                # médicos, especialidades e convênios
 │   └── .env.example
+├── docs/images/                # prints da interface web do ADK usados neste README
 └── tests/
     ├── test_tools.py
     └── test_fluxo_multiagente.py
